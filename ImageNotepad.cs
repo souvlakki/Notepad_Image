@@ -469,17 +469,25 @@ partial class ImageNotepad : Form
         AddItem(mFile, "&Open... (new tab)", Keys.Control | Keys.O, delegate { OpenDialog(); });
         mFile.DropDownItems.Add(new ToolStripSeparator());
         AddItem(mFile, "&Save...", Keys.Control | Keys.S, delegate { ChooseSave(); });
-        AddItem(mFile, "Save Notebook As...", Keys.None, delegate { SaveNotebookAs(); });
-        AddItem(mFile, "Move Saved File to Recycle Bin...", Keys.None, delegate { RecycleSavedFile(); });
-        AddItem(mFile, "Open Crash Recovery...", Keys.None, delegate { OpenCrashRecovery(); });
-        AddItem(mFile, "&Restore Autosave...", Keys.None, delegate { RestoreAutosave(); });
+        ToolStripMenuItem saves = AddItem(mFile, "Save &Options", Keys.None, null);
+        AddItem(saves, "Save Notebook As...", Keys.None, delegate { SaveNotebookAs(); });
+        AddItem(saves, "Save Individual Tab &As...", Keys.Control | Keys.Shift | Keys.S, delegate { SaveAs(Cur); });
+        AddItem(saves, "Save A&ll Tabs in Notebook", Keys.Control | Keys.Alt | Keys.S, delegate { SaveNotebook(); });
+        AddItem(saves, "Save Modified Tabs as Separate Files", Keys.None, delegate { SaveAll(); });
+        mFile.DropDownItems.Add(new ToolStripSeparator());
+        ToolStripMenuItem printing = AddItem(mFile, "&Print", Keys.None, null);
+        AddItem(printing, "Print Current &Tab...", Keys.Control | Keys.P, delegate { PrintTab(); });
+        AddItem(printing, "Print &All Tabs...", Keys.None, delegate { PrintTabs(new List<Doc>(strip.Docs), AppName + " - All Tabs"); });
+        AddItem(printing, "Page &Setup...", Keys.None, delegate { PrintPageSetup(); });
         AddItem(mFile, "Print Page Setup...", Keys.None, delegate { PrintPageSetup(); });
-        AddItem(mFile, "Save Individual Tab &As...", Keys.Control | Keys.Shift | Keys.S, delegate { SaveAs(Cur); });
-        AddItem(mFile, "Save A&ll Tabs in Notebook", Keys.Control | Keys.Alt | Keys.S, delegate { SaveNotebook(); });
-        AddItem(mFile, "Save Modified Tabs as Separate Files", Keys.None, delegate { SaveAll(); });
+        AddOfficeMenu(mFile);
+        ToolStripMenuItem recovery = AddItem(mFile, "&Recovery", Keys.None, null);
+        AddItem(recovery, "Open Crash Recovery...", Keys.None, delegate { OpenCrashRecovery(); });
+        AddItem(recovery, "&Restore Autosave...", Keys.None, delegate { RestoreAutosave(); });
         mFile.DropDownItems.Add(new ToolStripSeparator());
         AddItem(mFile, "&Rename Tab...", Keys.F2, delegate { RenameTab(Cur); });
         AddItem(mFile, "&Close Tab", Keys.Control | Keys.W, delegate { CloseTab(Cur); });
+        AddItem(mFile, "Move Saved File to Recycle Bin...", Keys.None, delegate { RecycleSavedFile(); });
         mFile.DropDownItems.Add(new ToolStripSeparator());
         AddItem(mFile, "E&xit", Keys.None, delegate { Close(); });
 
@@ -494,16 +502,14 @@ partial class ImageNotepad : Form
         AddItem(mEdit, "Select &All", Keys.Control | Keys.A, delegate { Cur.Rtb.SelectAll(); });
 
         // ----- Insert -----
-        ToolStripMenuItem mIns = AddTop(menu, "&Insert");
+        mEdit.DropDownItems.Add(new ToolStripSeparator());
+        ToolStripMenuItem mIns = AddItem(mEdit, "&Insert", Keys.None, null);
         AddItem(mIns, "&Image from file...", Keys.Control | Keys.Shift | Keys.I, delegate { InsertImageDialog(); });
-        AddItem(mIns, "Send to &Paint", Keys.Control | Keys.Shift | Keys.P, delegate { SendToPaint(); });
-
         AddItem(mIns, "C&olumns...", Keys.None, delegate { InsertColumns(); });
         AddItem(mIns, "&Table...", Keys.None, delegate { InsertTable(); });
-        AddOfficeMenu(menu);
 
         // ----- Format -----
-        ToolStripMenuItem mFmt = AddTop(menu, "F&ormat");
+        ToolStripMenuItem mFmt = AddItem(mEdit, "F&ormat", Keys.None, null);
         AddItem(mFmt, "&Font...", Keys.None, delegate { PickFont(); });
         AddItem(mFmt, "Text &Color...", Keys.None, delegate
         {
@@ -513,14 +519,6 @@ partial class ImageNotepad : Form
         });
         AddItem(mFmt, "&Bullet list (toggle)", Keys.None, delegate
         { ApplyFormatting(Cur, delegate (RichTextBox r) { r.SelectionBullet = !r.SelectionBullet; }); });
-        ToolStripMenuItem wrap = AddItem(mFmt, "&Word Wrap", Keys.None, null);
-        wrap.CheckOnClick = true;
-        wrap.Checked = true;
-        wrap.Click += delegate
-        {
-            wordWrap = wrap.Checked;
-            foreach (Doc d in strip.Docs) d.Rtb.WordWrap = wordWrap;
-        };
         mFmt.DropDownItems.Add(new ToolStripSeparator());
         ToolStripMenuItem sort = AddItem(mFmt, "&Sort Lines", Keys.None, null);
         AddItem(sort, "A to Z", Keys.None, delegate { SortLines(false); });
@@ -528,17 +526,24 @@ partial class ImageNotepad : Form
         AddItem(mFmt, "&Filter Lines...", Keys.None, delegate { FilterLines(); });
         // Bold / italic / underline: Ctrl+B / Ctrl+I / Ctrl+U are built in.
 
-        ToolStripMenuItem printing = AddTop(menu, "&Print");
-        AddItem(printing, "Print Current &Tab...", Keys.Control | Keys.P, delegate { PrintTab(); });
-        AddItem(printing, "Print &All Tabs...", Keys.None, delegate { PrintTabs(new List<Doc>(strip.Docs), AppName + " - All Tabs"); });
-        AddItem(printing, "Page &Setup...", Keys.None, delegate { PrintPageSetup(); });
+        ToolStripMenuItem view = AddTop(menu, "&View");
+        ToolStripMenuItem wrap = AddItem(view, "&Word Wrap", Keys.None, null);
+        wrap.CheckOnClick = true;
+        wrap.Checked = true;
+        wrap.Click += delegate
+        {
+            wordWrap = wrap.Checked;
+            foreach (Doc d in strip.Docs) d.Rtb.WordWrap = wordWrap;
+        };
 
-        // ----- Help -----
+        // ----- Settings and help -----
         ToolStripMenuItem mHelp = AddTop(menu, "\u2699 &Settings");
+        mHelp.Alignment = ToolStripItemAlignment.Right;
         AddItem(mHelp, "&How to Use Image Notepad", Keys.F1, delegate { ShowHelp(this); });
-        AddEditorSettings(mHelp);
-        AddLanguageSettings(mHelp);
-        AddItem(mHelp, "&AI Assistant...", Keys.None, delegate { ShowAssistantSettings(); });
+        ToolStripMenuItem autosave = AddItem(mHelp, "&Autosave", Keys.None, null);
+        AddEditorSettings(view, autosave);
+        AddLanguageSettings(mHelp, autosave);
+        AddItem(mHelp, "AI &Assistant...", Keys.None, delegate { ShowAssistantSettings(); });
         InitializeLanguageTools();
         mHelp.DropDownItems.Add(new ToolStripSeparator());
         AddItem(mHelp, "&About", Keys.None, delegate
@@ -1118,7 +1123,7 @@ partial class ImageNotepad : Form
         {
             if (bmp == null)
             {
-                MessageBox.Show("Click a picture in the note so it is highlighted, then choose Insert > Send to Paint.\n\nIf the picture is selected together with text, select just the picture.",
+                MessageBox.Show("Click a picture in the note so it is highlighted, then choose File > Send to > Send to Paint.\n\nIf the picture is selected together with text, select just the picture.",
                     AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
@@ -1269,25 +1274,29 @@ partial class ImageNotepad : Form
         HelpHeading(r, "Saving");
         HelpText(r,
             "\u2022  File > Save (Ctrl+S) lets you save the current tab or all tabs in one .inote file.\n" +
-            "\u2022  File > Save Individual Tab As (Ctrl+Shift+S) saves it under a new file name.\n" +
-            "\u2022  File > Save All Tabs in Notebook (Ctrl+Alt+S) saves every tab under one notebook name.\n" +
+            "\u2022  File > Save Options > Save Individual Tab As (Ctrl+Shift+S) saves it under a new file name.\n" +
+            "\u2022  File > Save Options > Save All Tabs in Notebook (Ctrl+Alt+S) saves every tab under one notebook name.\n" +
             "\u2022  Save as .rtf to keep the pictures (these files also open in WordPad and Word). Saving as .txt keeps only the text.\n");
 
         HelpHeading(r, "Editor and output");
-        HelpText(r, "Settings has margins, line numbers, autosave and this help. File > Restore Autosave opens local recovery copies. After a crash, the app offers to restore the latest snapshot. The status bar counts words in the active tab. Insert > Columns adds side-by-side cells, and Insert > Table adds a grid. Settings > Editor Lines controls the display of ruled lines. Use Send to for Word, Excel or PowerPoint, or use the Print menu to print the active tab or all tabs.\n");
+        HelpText(r, "View has margins, line numbers, word wrap and editor guide lines. Settings has autosave and this help. File > Recovery > Restore Autosave opens local recovery copies. After a crash, the app offers to restore the latest snapshot. The status bar counts words in the active tab. Edit > Insert has columns and tables. File > Send to opens Word, Excel, PowerPoint or Paint. Use File > Print to print the active tab or all tabs.\n");
 
-        HelpText(r, "Set the current tab language under Settings > Tab Language. Ctrl+Space opens code suggestions when enabled. Click the spelling message for corrections. Set the local recovery path under Settings > Autosave Folder.\n");
+        HelpHeading(r, "Language and code completion");
+        HelpText(r, "Choose Python, JavaScript, TypeScript, Java, C++, HTML, PHP, CSS, or SQL under Settings > Tab Language. Enable Settings > Code Completion, then press Ctrl+Space in the editor. Use the arrow keys and Enter to insert a suggestion. Click the spelling message in the status bar for corrections. Set the recovery path under Settings > Autosave > Autosave Folder.\n");
+
+        HelpHeading(r, "AI Assistant");
+        HelpText(r, "The AI Assistant opens below the note. Choose a model and enter a session key under Settings > AI Assistant, or set OPENAI_API_KEY. Drag the upper divider to resize the assistant and the divider below the prompt to resize its text area. The app sends the prompt to OpenAI when you click Send. Check Include selected text to send the selected note text as well.\n");
 
         HelpHeading(r, "Pictures");
         HelpText(r,
-            "\u2022  Add a picture: Insert > Image from file (Ctrl+Shift+I), paste with Ctrl+V (for example a screenshot taken with Win+Shift+S), or drag an image file into the note.\n" +
+            "\u2022  Add a picture: Edit > Insert > Image from file (Ctrl+Shift+I), paste with Ctrl+V (for example a screenshot taken with Win+Shift+S), or drag an image file into the note.\n" +
             "\u2022  The maximum is 600 × 600 pixels for inserted image files and pasted bitmap images. You can resize an oversized image or cancel.\n" +
-            "\u2022  Send to Paint: click a picture so it is highlighted, then choose Insert > Send to Paint (Ctrl+Shift+P) or right-click > Send to Paint. The picture is copied to memory, Paint opens, and the picture is pasted in. If it does not paste by itself, click in Paint and press Ctrl+V.\n");
+            "\u2022  Send to Paint: click a picture so it is highlighted, then choose File > Send to > Send to Paint (Ctrl+Shift+P) or right-click > Send to Paint. The picture is copied to memory, Paint opens, and the picture is pasted in. If it does not paste by itself, click in Paint and press Ctrl+V.\n");
 
         HelpHeading(r, "Formatting");
         HelpText(r,
             "\u2022  Bold, italic, underline: Ctrl+B, Ctrl+I, Ctrl+U.\n" +
-            "\u2022  Format menu: font, text color, bullet list, and word wrap.\n");
+            "\u2022  Edit > Format: font, text color, bullet list, sort, and filter. Word Wrap is under View.\n");
 
         HelpHeading(r, "Right-click menus");
         HelpText(r,

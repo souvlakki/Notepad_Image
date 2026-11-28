@@ -81,7 +81,7 @@ partial class ImageNotepad
         return languageColors.TryGetValue(language, out color) ? color : Color.Empty;
     }
 
-    void AddLanguageSettings(ToolStripMenuItem settings)
+    void AddLanguageSettings(ToolStripMenuItem settings, ToolStripMenuItem autosave)
     {
         ToolStripMenuItem mode = AddItem(settings, "Tab &Language", Keys.None, null);
         foreach (string language in new[] { "" }.Concat(CodeLanguages.Keys))
@@ -123,9 +123,10 @@ partial class ImageNotepad
         }
 
         AddLanguageToggle(settings, "Code Completion (Ctrl+Space)", () => completionEnabled, value => completionEnabled = value);
-        AddLanguageToggle(settings, "Check Spelling in Plain Text", () => proseSpelling, value => proseSpelling = value);
-        AddLanguageToggle(settings, "Suggest Corrections for Code Keywords", () => codeSpelling, value => codeSpelling = value);
-        AddItem(settings, "Autosave &Folder...", Keys.None, delegate
+        ToolStripMenuItem spelling = AddItem(settings, "&Spelling", Keys.None, null);
+        AddLanguageToggle(spelling, "Check Spelling in Plain Text", () => proseSpelling, value => proseSpelling = value);
+        AddLanguageToggle(spelling, "Suggest Corrections for Code Keywords", () => codeSpelling, value => codeSpelling = value);
+        AddItem(autosave, "Autosave &Folder...", Keys.None, delegate
         {
             using (FolderBrowserDialog dialog = new FolderBrowserDialog
             {
@@ -142,7 +143,7 @@ partial class ImageNotepad
                 if (autosaveMinutes > 0) WriteAutosave();
             }
         });
-        AddItem(settings, "Use Default Autosave Folder", Keys.None, delegate
+        AddItem(autosave, "Use Default Autosave Folder", Keys.None, delegate
         {
             autosaveFolder = null;
             lastRecovery = null;

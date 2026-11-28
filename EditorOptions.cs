@@ -158,9 +158,9 @@ partial class ImageNotepad
         SaveEditorSettings();
     }
 
-    void AddEditorSettings(ToolStripMenuItem settings)
+    void AddEditorSettings(ToolStripMenuItem view, ToolStripMenuItem autosave)
     {
-        AddItem(settings, "Editor &Margins...", Keys.None, delegate
+        AddItem(view, "Editor &Margins...", Keys.None, delegate
         {
             int[] values = ReadNumbers("Editor margins (pixels)",
                 new[] { "Left", "Top", "Right", "Bottom" },
@@ -171,14 +171,14 @@ partial class ImageNotepad
             lineGutter.Invalidate();
             SaveEditorSettings();
         });
-        lineNumbersItem = AddItem(settings, "Show Line &Numbers", Keys.None, null);
+        lineNumbersItem = AddItem(view, "Show Line &Numbers", Keys.None, null);
         lineNumbersItem.CheckOnClick = true;
         lineNumbersItem.Click += delegate
         {
             SetLineGuttersVisible(lineNumbersItem.Checked);
             SaveEditorSettings();
         };
-        ToolStripMenuItem lines = AddItem(settings, "Editor &Lines", Keys.None, null);
+        ToolStripMenuItem lines = AddItem(view, "Editor &Lines", Keys.None, null);
         editorLinesItem = AddItem(lines, "&Show Lines", Keys.None, delegate { RefreshEditorLines(); });
         editorLinesItem.CheckOnClick = true;
         AddItem(lines, "Line &Color...", Keys.None, delegate
@@ -197,7 +197,7 @@ partial class ImageNotepad
             lineOpacity = values[0];
             RefreshEditorLines();
         });
-        AddItem(settings, "&Autosave...", Keys.None, delegate
+        AddItem(autosave, "&Autosave...", Keys.None, delegate
         {
             int[] values = ReadNumbers("Local recovery autosave", new[] { "Minutes (0 = off)" },
                 new[] { autosaveMinutes }, 0, 60);
@@ -802,9 +802,11 @@ partial class ImageNotepad
         }
     }
 
-    void AddOfficeMenu(MenuStrip menu)
+    void AddOfficeMenu(ToolStripMenuItem file)
     {
-        ToolStripMenuItem send = AddTop(menu, "Send &to");
+        ToolStripMenuItem send = AddItem(file, "Send &to", Keys.None, null);
+        AddItem(send, "Send to &Paint", Keys.Control | Keys.Shift | Keys.P, delegate { SendToPaint(); });
+        send.DropDownItems.Add(new ToolStripSeparator());
         foreach (string name in new[] { "Word", "Excel", "PowerPoint" })
         {
             var app = new ToolStripMenuItem(name);
