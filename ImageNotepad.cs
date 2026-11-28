@@ -500,6 +500,9 @@ partial class ImageNotepad : Form
         AddItem(mEdit, "&Copy", Keys.Control | Keys.C, delegate { Cur.Rtb.Copy(); });
         AddItem(mEdit, "&Paste (text or image)", Keys.Control | Keys.V, delegate { PasteIntoTab(); });
         AddItem(mEdit, "Select &All", Keys.Control | Keys.A, delegate { Cur.Rtb.SelectAll(); });
+        mEdit.DropDownItems.Add(new ToolStripSeparator());
+        AddItem(mEdit, "&Find...", Keys.Control | Keys.F, delegate { ShowFindReplace(false); });
+        AddItem(mEdit, "Re&place...", Keys.Control | Keys.H, delegate { ShowFindReplace(true); });
 
         // ----- Insert -----
         mEdit.DropDownItems.Add(new ToolStripSeparator());
@@ -708,7 +711,7 @@ partial class ImageNotepad : Form
         d.Rtb.TextChanged += delegate
         {
             lineGutter.Invalidate();
-            if (Cur == d) UpdateWordCount();
+            if (Cur == d && !d.Loading) UpdateWordCount();
             if (!d.Loading) ScheduleCrashSnapshot();
             ScheduleSpelling();
             if (!d.Loading && (!d.Dirty || !d.WorkbookDirty))
@@ -1280,6 +1283,9 @@ partial class ImageNotepad : Form
 
         HelpHeading(r, "Editor and output");
         HelpText(r, "View has margins, line numbers, word wrap and editor guide lines. Settings has autosave and this help. File > Recovery > Restore Autosave opens local recovery copies. After a crash, the app offers to restore the latest snapshot. The status bar counts words in the active tab. Edit > Insert has columns and tables. File > Send to opens Word, Excel, PowerPoint or Paint. Use File > Print to print the active tab or all tabs.\n");
+
+        HelpHeading(r, "Find and replace");
+        HelpText(r, "Use Edit > Find (Ctrl+F) or Edit > Replace (Ctrl+H). Choose All tabs to search the workbook. Double-click a match to jump to its tab. Replace previews the proposed change and lets you replace the selected match or all matches.\n");
 
         HelpHeading(r, "Language and code completion");
         HelpText(r, "Choose Python, JavaScript, TypeScript, Java, C++, HTML, PHP, CSS, or SQL under Settings > Tab Language. Enable Settings > Code Completion, then press Ctrl+Space in the editor. Use the arrow keys and Enter to insert a suggestion. Click the spelling message in the status bar for corrections. Set the recovery path under Settings > Autosave > Autosave Folder.\n");
