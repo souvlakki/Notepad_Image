@@ -15,6 +15,13 @@ using System.Windows.Forms;
 class Doc
 {
     public RichTextBox Rtb;
+    public Control Workspace, NoteEditor;
+    public Panel NoteContent, LineGutter, RightGutter, Worksheet;
+    public CheckBox CalculatorToggle;
+    public Button DockButton;
+    public Form DetachedWindow;
+    public TableCalculator Calculator;
+    public bool CalculatorDirty;
     public string FilePath;     // file on disk, if any
     public string Name;         // the name shown on the tab (independent of the file name)
     public bool NameCustom;     // true once the user renamed the tab
@@ -181,22 +188,14 @@ class TabStrip : Control
         bool hover = (i == hoverIndex);
         Rectangle rr = new Rectangle(r.X, r.Y, r.Width - 3, r.Height + 3);
 
-        if (selected)
+        using (GraphicsPath path = TopRound(rr, Radius))
+        using (Brush fill = new SolidBrush(selected ? Color.White : StripBg))
         {
-            using (GraphicsPath path = TopRound(rr, Radius))
-            using (Brush b = new SolidBrush(Color.White))
-            using (Pen p = new Pen(Border))
-            {
-                g.FillPath(b, path);
-                g.DrawPath(p, path);
-            }
-        }
-        else if (hover)
-        {
-            Rectangle hr = new Rectangle(rr.X, rr.Y + 2, rr.Width, r.Height - 6);
-            using (GraphicsPath path = RoundRect(hr, Radius))
-            using (Brush b = new SolidBrush(Color.FromArgb(20, 0, 0, 0)))
-                g.FillPath(b, path);
+            g.FillPath(fill, path);
+            if (!selected && hover)
+                using (Brush highlight = new SolidBrush(Color.FromArgb(20, 0, 0, 0)))
+                    g.FillPath(highlight, path);
+            g.DrawPath(Pens.Black, path);
         }
 
         Color accent = LanguageColor == null ? Color.Empty : LanguageColor(d.Language);
@@ -204,7 +203,7 @@ class TabStrip : Control
             using (Brush brush = new SolidBrush(accent))
                 g.FillRectangle(brush, r.X + 5, r.Y + 9, 3, r.Height - 17);
 
-        int indicators = (d.Dirty ? 1 : 0) + (d.WorkbookDirty ? 1 : 0);
+        int indicators = (d.Dirty || d.CalculatorDirty ? 1 : 0) + (d.WorkbookDirty ? 1 : 0);
         Rectangle tr = new Rectangle(r.X + 12, r.Y, r.Width - 12 - 34 - 10 * indicators, r.Height - 2);
         TextRenderer.DrawText(g, d.Name, tabFont, tr, selected ? TextSel : TextDim,
             TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis |
@@ -213,7 +212,7 @@ class TabStrip : Control
         Rectangle c = CloseRect(new Rectangle(r.X, r.Y, r.Width, r.Height));
         int dotX = c.X - 10 * indicators;
         int dotY = c.Y + (c.Height - 7) / 2;
-        if (d.Dirty)
+        if (d.Dirty || d.CalculatorDirty)
         {
             g.FillEllipse(Brushes.Firebrick, dotX, dotY, 7, 7);
             dotX += 10;
@@ -251,7 +250,7 @@ class TabStrip : Control
         {
             Doc d = Docs[i];
             t = d.Name + (d.FilePath != null ? "\n" + d.FilePath : "");
-            if (d.Dirty) t += "\nRed dot: unsaved tab edits";
+            if (d.Dirty || d.CalculatorDirty) t += "\nRed dot: unsaved tab edits";
             if (d.WorkbookDirty) t += "\nBlack dot: current tab is not saved in the workbook";
         }
         else if (hp) t = "New tab (Ctrl+N)";
@@ -331,6 +330,10 @@ partial class ImageNotepad : Form
 
     TabStrip strip;
     Panel content;
+    FlowLayoutPanel detachedNotice;
+    bool startWithSecondTab = true;
+    bool firstTabCalculator;
+    bool secondTabCalculator = true;
     bool wordWrap = true;
     int untitledCount = 0;
     ContextMenuStrip editMenu, tabMenu;
@@ -434,6 +437,7 @@ partial class ImageNotepad : Form
     ImageNotepad(List<string> files, bool listen)
     {
         Width = 950; Height = 680;
+        MinimumSize = new Size(500, 420);
         StartPosition = FormStartPosition.CenterScreen;
 
         content = new Panel();
@@ -442,7 +446,15 @@ partial class ImageNotepad : Form
 
         strip = new TabStrip { LanguageColor = GetLanguageColor };
         strip.AllowDrop = true;
-        strip.SelectRequested += delegate (Doc d) { SelectDoc(d); };
+        strip.SelectRequested += delegate (Doc d)
+        {
+            SelectDoc(d);
+            if (d.DetachedWindow != null)
+            {
+                d.DetachedWindow.WindowState = FormWindowState.Normal;
+                d.DetachedWindow.Activate();
+            }
+        };
         strip.CloseRequested += delegate (Doc d) { CloseTab(d); };
         strip.RenameRequested += delegate (Doc d) { RenameTab(d); };
         strip.NewRequested += delegate { NewTab(); };
@@ -459,7 +471,12 @@ partial class ImageNotepad : Form
 
         MenuStrip menu = new MenuStrip();
         MainMenuStrip = menu;
-        Controls.Add(CreateAssistantArea(CreateEditorArea()));
+        detachedNotice = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(12), Visible = false };
+        var attach = new Button { Text = "Reattach worksheet", AutoSize = true };
+        attach.Click += delegate { if (Cur != null && Cur.DetachedWindow != null) Cur.DetachedWindow.Close(); };
+        detachedNotice.Controls.Add(attach);
+        content.Controls.Add(detachedNotice);
+        Controls.Add(content);
         Controls.Add(strip);
         Controls.Add(menu);
 
@@ -473,7 +490,7 @@ partial class ImageNotepad : Form
         AddItem(saves, "Save Notebook As...", Keys.None, delegate { SaveNotebookAs(); });
         AddItem(saves, "Save Individual Tab &As...", Keys.Control | Keys.Shift | Keys.S, delegate { SaveAs(Cur); });
         AddItem(saves, "Save A&ll Tabs in Notebook", Keys.Control | Keys.Alt | Keys.S, delegate { SaveNotebook(); });
-        AddItem(saves, "Save Modified Tabs as Separate Files", Keys.None, delegate { SaveAll(); });
+        AddItem(saves, "Save Modified Notes as Separate Files", Keys.None, delegate { SaveAll(); });
         mFile.DropDownItems.Add(new ToolStripSeparator());
         ToolStripMenuItem printing = AddItem(mFile, "&Print", Keys.None, null);
         AddItem(printing, "Print Current &Tab...", Keys.Control | Keys.P, delegate { PrintTab(); });
@@ -510,6 +527,8 @@ partial class ImageNotepad : Form
         AddItem(mIns, "&Image from file...", Keys.Control | Keys.Shift | Keys.I, delegate { InsertImageDialog(); });
         AddItem(mIns, "C&olumns...", Keys.None, delegate { InsertColumns(); });
         AddItem(mIns, "&Table...", Keys.None, delegate { InsertTable(); });
+        AddItem(mIns, "Table &Calculator...", Keys.None, delegate { OpenTableCalculator(); });
+        AddItem(mIns, "Formula &Example...", Keys.None, delegate { OpenTableCalculator(true); });
 
         // ----- Format -----
         ToolStripMenuItem mFmt = AddItem(mEdit, "F&ormat", Keys.None, null);
@@ -539,17 +558,17 @@ partial class ImageNotepad : Form
             foreach (Doc d in strip.Docs) d.Rtb.WordWrap = wordWrap;
         };
 
-        // ----- Settings and help -----
-        ToolStripMenuItem mHelp = AddTop(menu, "\u2699 &Settings");
-        mHelp.Alignment = ToolStripItemAlignment.Right;
-        AddItem(mHelp, "&How to Use Image Notepad", Keys.F1, delegate { ShowHelp(this); });
-        ToolStripMenuItem autosave = AddItem(mHelp, "&Autosave", Keys.None, null);
+        ToolStripMenuItem help = AddTop(menu, "&Help");
+        AddItem(help, "&How to Use Image Notepad", Keys.F1, delegate { ShowHelp(this); });
+        help.DropDownItems.Add(new ToolStripSeparator());
+        ToolStripMenuItem autosave = AddItem(help, "&Autosave", Keys.None, null);
         AddEditorSettings(view, autosave);
-        AddLanguageSettings(mHelp, autosave);
-        AddItem(mHelp, "AI &Assistant...", Keys.None, delegate { ShowAssistantSettings(); });
+        AddLanguageSettings(help, autosave);
+        AddStartupWorksheetSettings(help);
+        AddItem(help, "AI &Assistant...", Keys.None, delegate { ShowAssistantSettings(); });
         InitializeLanguageTools();
-        mHelp.DropDownItems.Add(new ToolStripSeparator());
-        AddItem(mHelp, "&About", Keys.None, delegate
+        help.DropDownItems.Add(new ToolStripSeparator());
+        AddItem(help, "&About", Keys.None, delegate
         {
             MessageBox.Show(AppName + "\nA simple notepad that keeps pictures together with your text.\n\nNotes are saved as .rtf files, so they also open in WordPad and Word.",
                 "About " + AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -571,7 +590,18 @@ partial class ImageNotepad : Form
 
         foreach (string f in files)
             if (File.Exists(f)) OpenPath(f);
-        if (strip.Docs.Count == 0) NewTab();
+        if (strip.Docs.Count == 0)
+        {
+            Doc first = NewTab();
+            first.CalculatorToggle.Checked = firstTabCalculator;
+            if (startWithSecondTab)
+            {
+                Doc second = NewTab();
+                second.CalculatorToggle.Checked = secondTabCalculator;
+                if (secondTabCalculator) second.Name = "Table Calculator";
+            }
+            SelectDoc(first);
+        }
         UpdateFormTitle();
         InitializeAutosave();
         InitializeCrashRecovery(listen);
@@ -645,6 +675,7 @@ partial class ImageNotepad : Form
         tabMenu = new ContextMenuStrip();
         ToolStripMenuItem tRename = CtxItem(tabMenu, "Rename Tab...", "F2", delegate { if (tabMenuTarget != null) RenameTab(tabMenuTarget); });
         ToolStripMenuItem tSave = CtxItem(tabMenu, "Save Individual Tab", "Ctrl+S", delegate { if (tabMenuTarget != null) Save(tabMenuTarget); });
+        ToolStripMenuItem tDetach = CtxItem(tabMenu, "Detach Worksheet", null, delegate { ToggleDetached(tabMenuTarget); });
         tabMenu.Items.Add(new ToolStripSeparator());
         CtxItem(tabMenu, "New Tab", "Ctrl+N", delegate { NewTab(); });
         ToolStripMenuItem tClose = CtxItem(tabMenu, "Close Tab", "Ctrl+W", delegate { if (tabMenuTarget != null) CloseTab(tabMenuTarget); });
@@ -655,6 +686,8 @@ partial class ImageNotepad : Form
             bool on = tabMenuTarget != null;
             tRename.Enabled = on;
             tSave.Enabled = on;
+            tDetach.Enabled = on;
+            tDetach.Text = on && tabMenuTarget.DetachedWindow != null ? "Reattach Worksheet" : "Detach Worksheet";
             tClose.Enabled = on;
             tOthers.Enabled = on && strip.Docs.Count > 1;
         };
@@ -703,14 +736,13 @@ partial class ImageNotepad : Form
         d.Rtb.HideSelection = false;
         d.Rtb.BorderStyle = BorderStyle.None;
         d.Rtb.WordWrap = wordWrap;
-        d.Rtb.Visible = false;
         d.Rtb.ContextMenuStrip = editMenu;   // standard right-click menu
         d.Rtb.SelectionChanged += delegate { ScheduleSpelling(); };
-        d.Rtb.VScroll += delegate { lineGutter.Invalidate(); };
-        d.Rtb.Resize += delegate { lineGutter.Invalidate(); };
+        d.Rtb.VScroll += delegate { d.LineGutter.Invalidate(); };
+        d.Rtb.Resize += delegate { d.LineGutter.Invalidate(); };
         d.Rtb.TextChanged += delegate
         {
-            lineGutter.Invalidate();
+            d.LineGutter.Invalidate();
             if (Cur == d && !d.Loading) UpdateWordCount();
             if (!d.Loading) ScheduleCrashSnapshot();
             ScheduleSpelling();
@@ -735,7 +767,8 @@ partial class ImageNotepad : Form
             }
         };
 
-        content.Controls.Add(d.Rtb);
+        CreateWorksheet(d, strip.Docs.Count == 0);
+        content.Controls.Add(d.Workspace);
         strip.Docs.Add(d);
         ScheduleCrashSnapshot();
         SelectDoc(d);
@@ -745,40 +778,44 @@ partial class ImageNotepad : Form
     void SelectDoc(Doc d)
     {
         strip.Selected = d;
-        foreach (Doc x in strip.Docs) x.Rtb.Visible = (x == d);
+        foreach (Doc x in strip.Docs)
+            if (x.DetachedWindow == null) x.Workspace.Visible = x == d;
+        detachedNotice.Visible = d.DetachedWindow != null;
+        if (detachedNotice.Visible) detachedNotice.BringToFront();
         strip.EnsureVisible(d);
         strip.Invalidate();
-        lineGutter.Invalidate();
+        if (Cur != null) Cur.LineGutter.Invalidate();
         UpdateFormTitle();
         RefreshLanguageStatus();
         UpdateWordCount();
-        d.Rtb.Focus();
+        if (d.DetachedWindow == null && !d.CalculatorToggle.Checked) d.Rtb.Focus();
     }
 
     void Touch()
     {
         ScheduleCrashSnapshot();
         strip.Invalidate();
-        lineGutter.Invalidate();
+        if (Cur != null) Cur.LineGutter.Invalidate();
         UpdateFormTitle();
     }
 
     void UpdateFormTitle()
     {
         Doc d = Cur;
-        Text = (d == null ? "" : (d.Dirty ? "*" : "") + d.Name + " - ") + AppName;
+        Text = (d == null ? "" : (d.Dirty || d.CalculatorDirty ? "*" : "") + d.Name + " - ") + AppName + " 19";
+        foreach (Doc doc in strip.Docs)
+            if (doc.DetachedWindow != null) doc.DetachedWindow.Text = doc.Name + " - " + AppName;
     }
 
     bool CloseTab(Doc d)
     {
-        if (d.Dirty) SelectDoc(d);
+        if (d.Dirty || d.CalculatorDirty) SelectDoc(d);
         if (!ConfirmDiscard(d)) return false;
         int idx = strip.Docs.IndexOf(d);
         bool wasSelected = (strip.Selected == d);
         strip.Docs.Remove(d);
         ScheduleCrashSnapshot();
-        content.Controls.Remove(d.Rtb);
-        d.Rtb.Dispose();
+        DisposeWorksheet(d);
         if (strip.Docs.Count == 0) NewTab();
         else if (wasSelected) SelectDoc(strip.Docs[Math.Min(idx, strip.Docs.Count - 1)]);
         else { strip.Invalidate(); UpdateFormTitle(); }
@@ -843,7 +880,7 @@ partial class ImageNotepad : Form
 
     bool ConfirmDiscard(Doc d)
     {
-        if (!d.Dirty) return true;
+        if (!d.Dirty && !d.CalculatorDirty) return true;
         DialogResult r = MessageBox.Show("Save changes to \"" + d.Name + "\"?", AppName,
             MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
         if (r == DialogResult.Cancel) return false;
@@ -882,7 +919,7 @@ partial class ImageNotepad : Form
 
         // Reuse a pristine blank tab instead of leaving it open next to the new one.
         Doc d = Cur;
-        if (d == null || d.FilePath != null || d.NameCustom || d.Dirty || d.Rtb.TextLength > 0)
+        if (d == null || d.FilePath != null || d.NameCustom || d.Dirty || d.CalculatorDirty || d.CalculatorToggle.Checked || d.DetachedWindow != null || d.Rtb.TextLength > 0)
             d = NewTab();
 
         try
@@ -910,6 +947,11 @@ partial class ImageNotepad : Form
     }
 
     bool Save(Doc d)
+    {
+        return d.CalculatorDirty || d.CalculatorToggle.Checked ? SaveNotebook() : SaveNote(d);
+    }
+
+    bool SaveNote(Doc d)
     {
         if (d.FilePath != null && (d.FilePath.EndsWith(".rtf", StringComparison.OrdinalIgnoreCase) || IsSourcePath(d.FilePath)))
             return SaveTo(d, d.FilePath);
@@ -939,7 +981,7 @@ partial class ImageNotepad : Form
         {
             if (!d.Dirty) continue;
             SelectDoc(d);
-            if (!Save(d)) return false;
+            if (!SaveNote(d)) return false;
         }
         return true;
     }
@@ -1282,16 +1324,18 @@ partial class ImageNotepad : Form
             "\u2022  Save as .rtf to keep the pictures (these files also open in WordPad and Word). Saving as .txt keeps only the text.\n");
 
         HelpHeading(r, "Editor and output");
-        HelpText(r, "View has margins, line numbers, word wrap and editor guide lines. Settings has autosave and this help. File > Recovery > Restore Autosave opens local recovery copies. After a crash, the app offers to restore the latest snapshot. The status bar counts words in the active tab. Edit > Insert has columns and tables. File > Send to opens Word, Excel, PowerPoint or Paint. Use File > Print to print the active tab or all tabs.\n");
+        HelpText(r, "View has margins, line numbers, word wrap and editor guide lines. Help contains autosave settings and this guide. File > Recovery > Restore Autosave opens local recovery copies. After a crash, the app offers to restore the latest snapshot. The status bar counts words in the active tab. Edit > Insert has columns and tables. File > Send to opens Word, Excel, PowerPoint or Paint. Use File > Print to print the active tab or all tabs.\n");
 
         HelpHeading(r, "Find and replace");
         HelpText(r, "Use Edit > Find (Ctrl+F) or Edit > Replace (Ctrl+H). Choose All tabs to search the workbook. Double-click a match to jump to its tab. Replace previews the proposed change and lets you replace the selected match or all matches.\n");
 
         HelpHeading(r, "Language and code completion");
-        HelpText(r, "Choose Python, JavaScript, TypeScript, Java, C++, HTML, PHP, CSS, or SQL under Settings > Tab Language. Enable Settings > Code Completion, then press Ctrl+Space in the editor. Use the arrow keys and Enter to insert a suggestion. Click the spelling message in the status bar for corrections. Set the recovery path under Settings > Autosave > Autosave Folder.\n");
+        HelpText(r, "Choose Python, JavaScript, TypeScript, Java, C++, HTML, PHP, CSS, or SQL under Help > Tab Language. Enable Help > Code Completion, then press Ctrl+Space in the editor. Use the arrow keys and Enter to insert a suggestion. Click the spelling message in the status bar for corrections. Set the recovery path under Help > Autosave > Autosave Folder.\n");
 
+        HelpHeading(r, "Worksheet tabs");
+        HelpText(r, "Use the Table Calculator checkbox to switch views. Click Detach worksheet to work in a separate window. Click Reattach worksheet or close that window to return it to the main window. Save as a notebook to keep the calculator cells and formulas. Help > Startup Worksheets controls which tabs open on a blank launch.");
         HelpHeading(r, "AI Assistant");
-        HelpText(r, "The AI Assistant opens below the note. Choose a model and enter a session key under Settings > AI Assistant, or set OPENAI_API_KEY. Drag the upper divider to resize the assistant and the divider below the prompt to resize its text area. The app sends the prompt to OpenAI when you click Send. Check Include selected text to send the selected note text as well.\n");
+        HelpText(r, "The AI Assistant opens below the note. Choose a model and enter a session key under Help > AI Assistant, or set OPENAI_API_KEY. Drag the upper divider to resize the assistant and the divider below the prompt to resize its text area. The app sends the prompt to OpenAI when you click Send. Check Include selected text to send the selected note text as well.\n");
 
         HelpHeading(r, "Pictures");
         HelpText(r,

@@ -59,7 +59,7 @@ partial class ImageNotepad
         if (!crashSnapshotPending) return crashMarkerHasSnapshot;
         try
         {
-            if (strip.Docs.Any(d => d.Dirty) || NotebookChanged())
+            if (strip.Docs.Any(d => d.Dirty || d.CalculatorDirty) || NotebookChanged())
             {
                 if (crashMarker == null)
                 {

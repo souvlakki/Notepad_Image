@@ -131,7 +131,7 @@ partial class ImageNotepad
         }
     }
 
-    Control CreateAssistantArea(Control editor)
+    Control CreateAssistantArea(Control editor, Func<string> selection, bool startExpanded)
     {
         const int HeaderHeight = 48;
         var workspace = new Panel { Dock = DockStyle.Fill };
@@ -139,7 +139,7 @@ partial class ImageNotepad
         var editorDivider = new AssistantDivider { Dock = DockStyle.Bottom, Height = 10,
             AccessibleName = "Resize AI Assistant" };
 
-        var toggle = new AssistantToggle { Dock = DockStyle.Top, Height = HeaderHeight, Text = "AI Assistant", Expanded = true,
+        var toggle = new AssistantToggle { Dock = DockStyle.Top, Height = HeaderHeight, Text = "AI Assistant", Expanded = startExpanded,
             TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(8, 0, 0, 0) };
         var body = new Panel { Dock = DockStyle.Fill, Padding = new Padding(6) };
         var promptArea = new Panel { Dock = DockStyle.Top, Height = 112 };
@@ -172,9 +172,12 @@ partial class ImageNotepad
         workspace.Controls.Add(editorDivider);
         workspace.Controls.Add(panel);
 
-        bool expanded = true;
+        bool expanded = startExpanded;
+        body.Visible = expanded;
+        editorDivider.Visible = expanded;
         int expandedHeight = panel.Height;
-        Func<int> maximum = () => Math.Max(HeaderHeight, workspace.Height - 85 - editorDivider.Height);
+        if (!expanded) panel.Height = HeaderHeight;
+        Func<int> maximum = () => Math.Max(HeaderHeight, workspace.Height - 150 - editorDivider.Height);
         Action resize = delegate
         {
             if (expanded)
@@ -208,7 +211,7 @@ partial class ImageNotepad
         tips.SetToolTip(editorDivider, "Drag to change the height of the AI Assistant.");
         tips.SetToolTip(promptDivider, "Drag to give the prompt or response more space.");
         tips.SetToolTip(prompt, "Type a prompt to send to OpenAI. Press Ctrl+Enter to send.");
-        tips.SetToolTip(includeSelection, "Send the text currently selected in the active note with this prompt.");
+        tips.SetToolTip(includeSelection, "Send the text currently selected in the worksheet with this prompt.");
         var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
         {
             Timeout = TimeSpan.FromSeconds(90)
@@ -229,12 +232,12 @@ partial class ImageNotepad
             string apiKey = assistantSessionKey;
             if (apiKey.Length == 0) apiKey = (Environment.GetEnvironmentVariable("OPENAI_API_KEY") ?? "").Trim();
             if (request.Length == 0) { status.Text = "Enter a prompt."; prompt.Focus(); return; }
-            if (apiKey.Length == 0) { status.Text = "Set the API key in Settings > AI Assistant."; return; }
+            if (apiKey.Length == 0) { status.Text = "Set the API key in Help > AI Assistant."; return; }
 
-            string selectedText = includeSelection.Checked && Cur != null ? Cur.Rtb.SelectedText : "";
+            string selectedText = includeSelection.Checked ? selection() : "";
             if (includeSelection.Checked && selectedText.Length == 0)
             {
-                status.Text = "Select text in the note or uncheck the option.";
+                status.Text = "Select worksheet text or cells, or uncheck the option.";
                 return;
             }
             if (selectedText.Length > 50000)

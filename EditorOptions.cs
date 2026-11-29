@@ -14,7 +14,6 @@ using System.Xml;
 
 partial class ImageNotepad
 {
-    Panel lineGutter, rightGutter;
     ToolStripMenuItem lineNumbersItem, editorLinesItem;
     Color lineColor = Color.SteelBlue;
     int lineOpacity = 25;
@@ -36,21 +35,26 @@ partial class ImageNotepad
         get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ImageNotepad"); }
     }
 
-    Control CreateEditorArea()
+    Control CreateEditorArea(Doc doc)
     {
         Panel area = new EditorFrame { Dock = DockStyle.Fill };
-        lineGutter = new Panel { Dock = DockStyle.Left, Width = 52, BackColor = SystemColors.Control, Visible = false };
+        var lineGutter = new Panel { Dock = DockStyle.Left, Width = 52, BackColor = SystemColors.Control, Visible = false };
         Font numberFont = new Font("Arial", 12f);
         lineGutter.Font = numberFont;
         lineGutter.Disposed += delegate { numberFont.Dispose(); };
-        lineGutter.Paint += DrawLineNumbers;
-        rightGutter = new Panel
+        lineGutter.Paint += delegate(object sender, PaintEventArgs e) { DrawLineNumbers(doc, e); };
+        doc.LineGutter = lineGutter;
+        var rightGutter = new Panel
         {
             Dock = DockStyle.Right, Width = lineGutter.Width, BackColor = lineGutter.BackColor, Visible = false
         };
-        area.Controls.Add(content);
+        doc.RightGutter = rightGutter;
+        doc.NoteContent = new Panel { Dock = DockStyle.Fill, BackColor = Color.White, Padding = editorMargins };
+        doc.NoteContent.Controls.Add(doc.Rtb);
+        area.Controls.Add(doc.NoteContent);
         area.Controls.Add(lineGutter);
         area.Controls.Add(rightGutter);
+        rightGutter.Visible = lineGutter.Visible = lineNumbersItem.Checked;
         return area;
     }
 
@@ -79,14 +83,14 @@ partial class ImageNotepad
 
     void SetLineGuttersVisible(bool visible)
     {
-        lineGutter.Visible = visible;
-        rightGutter.Visible = visible;
+        foreach (Doc doc in strip.Docs)
+            doc.LineGutter.Visible = doc.RightGutter.Visible = visible;
     }
 
-    void DrawLineNumbers(object sender, PaintEventArgs e)
+    void DrawLineNumbers(Doc doc, PaintEventArgs e)
     {
-        if (Cur == null) return;
-        RichTextBox box = Cur.Rtb;
+        RichTextBox box = doc.Rtb;
+        Panel lineGutter = doc.LineGutter;
         string note = box.Text;
         int numberHeight = lineGutter.Font.Height;
         int top = Math.Min(note.Length, Math.Max(0, box.GetCharIndexFromPosition(Point.Empty)));
@@ -98,7 +102,7 @@ partial class ImageNotepad
         for (;;)
         {
             Point pos = box.GetPositionFromCharIndex(start);
-            int y = pos.Y + content.Padding.Top;
+            int y = pos.Y + doc.NoteContent.Padding.Top;
             if (y >= lineGutter.Height) break;
             if (y + numberHeight > 0)
                 TextRenderer.DrawText(e.Graphics, number.ToString(), lineGutter.Font,
@@ -167,8 +171,11 @@ partial class ImageNotepad
                 new[] { editorMargins.Left, editorMargins.Top, editorMargins.Right, editorMargins.Bottom }, 0, 120);
             if (values == null) return;
             editorMargins = new Padding(values[0], values[1], values[2], values[3]);
-            content.Padding = editorMargins;
-            lineGutter.Invalidate();
+            foreach (Doc doc in strip.Docs)
+            {
+                doc.NoteContent.Padding = editorMargins;
+                doc.LineGutter.Invalidate();
+            }
             SaveEditorSettings();
         });
         lineNumbersItem = AddItem(view, "Show Line &Numbers", Keys.None, null);
@@ -244,7 +251,6 @@ partial class ImageNotepad
             int[] values = Array.ConvertAll(settings, x => int.Parse(x, CultureInfo.InvariantCulture));
             for (int i = 0; i < 4; i++) values[i] = Math.Max(0, Math.Min(120, values[i]));
             editorMargins = new Padding(values[0], values[1], values[2], values[3]);
-            content.Padding = editorMargins;
             lineNumbersItem.Checked = values[4] != 0;
             SetLineGuttersVisible(lineNumbersItem.Checked);
             autosaveMinutes = Math.Max(0, Math.Min(60, values[5]));
@@ -302,7 +308,16 @@ partial class ImageNotepad
                 writer.WriteStartElement("tab");
                 writer.WriteAttributeString("name", d.Name);
                 if (d.Language.Length > 0) writer.WriteAttributeString("language", d.Language);
+                if (d.CalculatorToggle.Checked) writer.WriteAttributeString("calculator", "true");
                 writer.WriteString(d.Rtb.Rtf);
+                if (d.Calculator != null)
+                    foreach (var cell in d.Calculator.ReadCells().OrderBy(cell => cell.Key))
+                    {
+                        writer.WriteStartElement("cell");
+                        writer.WriteAttributeString("index", cell.Key.ToString(CultureInfo.InvariantCulture));
+                        writer.WriteAttributeString("value", cell.Value);
+                        writer.WriteEndElement();
+                    }
                 writer.WriteEndElement();
             }
             writer.WriteEndElement();
@@ -361,6 +376,7 @@ partial class ImageNotepad
             {
                 d.Dirty = false;
                 d.WorkbookDirty = false;
+                d.CalculatorDirty = false;
             }
             Touch();
             return true;
@@ -391,7 +407,7 @@ partial class ImageNotepad
         }
         foreach (Doc d in new List<Doc>(strip.Docs))
         {
-            if (!d.Dirty) continue;
+            if (!d.Dirty && !d.CalculatorDirty) continue;
             SelectDoc(d);
             if (!ConfirmDiscard(d)) return false;
         }
@@ -411,29 +427,45 @@ partial class ImageNotepad
             if (root == null || root.Name != "notebook" || root.GetAttribute("version") != "1")
                 throw new InvalidDataException("This notebook format is unsupported.");
 
-            var tabs = new List<Tuple<string, string, string>>();
+            var tabs = new List<Tuple<XmlElement, string, Dictionary<int, string>>>();
             using (RichTextBox probe = new RichTextBox())
             {
                 foreach (XmlElement tab in root.SelectNodes("tab"))
                 {
                     probe.Rtf = tab.InnerText;
-                    tabs.Add(Tuple.Create(tab.GetAttribute("name"), probe.Rtf, tab.GetAttribute("language")));
+                    var cells = new Dictionary<int, string>();
+                    foreach (XmlElement cell in tab.SelectNodes("cell"))
+                    {
+                        int index;
+                        if (int.TryParse(cell.GetAttribute("index"), NumberStyles.None, CultureInfo.InvariantCulture, out index))
+                            cells[index] = cell.GetAttribute("value");
+                    }
+                    tabs.Add(Tuple.Create(tab, probe.Rtf, cells));
                 }
             }
             int active;
             if (!int.TryParse(root.GetAttribute("active"), out active)) active = 0;
             if (!ConfirmCloseNotebook()) return false;
-            foreach (Doc d in strip.Docs) d.Rtb.Dispose();
+            foreach (Doc d in strip.Docs) DisposeWorksheet(d);
             strip.Docs.Clear();
             strip.Selected = null;
             foreach (var tab in tabs)
             {
                 Doc d = NewTab();
-                d.Name = tab.Item1;
-                d.Language = CodeLanguages.ContainsKey(tab.Item3) ? tab.Item3 : "";
-                d.NameCustom = true;
                 d.Loading = true;
+                d.Name = tab.Item1.GetAttribute("name");
+                string language = tab.Item1.GetAttribute("language");
+                d.Language = CodeLanguages.ContainsKey(language) ? language : "";
+                d.NameCustom = true;
                 d.Rtb.Rtf = tab.Item2;
+                if (tab.Item3.Count > 0)
+                {
+                    d.Calculator = CreateCalculator(d, false);
+                    d.Calculator.RestoreCells(tab.Item3);
+                    d.Calculator.Visible = false;
+                }
+                d.CalculatorToggle.Checked = tab.Item1.GetAttribute("calculator") == "true";
+                d.CalculatorDirty = recovery && tab.Item3.Count > 0;
                 d.Loading = false;
                 d.Dirty = recovery;
                 d.WorkbookDirty = recovery;
@@ -471,7 +503,7 @@ partial class ImageNotepad
     {
         try
         {
-            if (!NotebookChanged() && !strip.Docs.Exists(d => d.Dirty)) return;
+            if (!NotebookChanged() && !strip.Docs.Exists(d => d.Dirty || d.CalculatorDirty)) return;
             string data = NotebookData();
             if (data == lastRecovery) return;
             string folder = RecoveryFolder;
@@ -482,7 +514,7 @@ partial class ImageNotepad
         catch (Exception ex)
         {
             autosaveTimer.Stop();
-            ShowEditorError("Autosave paused because a recovery copy could not be written. Re-enable it in Settings", ex);
+            ShowEditorError("Autosave paused because a recovery copy could not be written. Re-enable it under Help > Autosave", ex);
         }
     }
 
